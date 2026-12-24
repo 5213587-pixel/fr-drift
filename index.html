@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FR Drift Mobile — 3 Controls</title>
+  <style>
+    :root {
+      --bg: #161311; --panel: #231d19; --card: #2c241f;
+      --text: #f3e9df; --muted: #b7a696; --accent: #e09f5a;
+      --gold: #f2c14e; --danger: #e05a5a; --ok: #67c28a;
+      --border: rgba(255,255,255,0.12);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow: hidden; touch-action: none;
+    }
+    #gameCanvas { display: block; width: 100%; height: 100%; }
+
+    .hud-top {
+      position: fixed; top: 8px; left: 8px; right: 8px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none; z-index: 10; gap: 8px;
+    }
+    .pill {
+      background: rgba(22,19,17,0.84); border: 1px solid var(--border);
+      backdrop-filter: blur(6px); border-radius: 10px; padding: 6px 10px;
+      font-size: 12px; line-height: 1.25; pointer-events: auto;
+    }
+    .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .ctrl-switcher .active { background: var(--accent); color: #161311; border-color: transparent; }
+    .cash { color: var(--ok); font-weight: 700; }
+    .gold { color: var(--gold); font-weight: 700; }
+    .score-box { text-align: center; min-width: 155px; }
+    .score-val { font-size: 20px; font-weight: 800; color: var(--accent); }
+    .score-sub { font-size: 11px; color: var(--muted); }
+    .tire-bar { width: 110px; height: 7px; background: #3b312b; border-radius: 4px; overflow: hidden; margin-top: 3px; }
+    .tire-fill { height: 100%; background: var(--ok); transition: width 0.1s; }
+
+    button {
+      background: var(--card); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600;
+      cursor: pointer; pointer-events: auto;
+    }
+    button.primary { background: var(--accent); color: #161311; border: none; }
+    button:active { transform: scale(0.97); }
+
+    .controls {
+      position: fixed; bottom: 12px; left: 12px; right: 12px;
+      display: flex; justify-content: space-between; align-items: flex-end;
+      pointer-events: none; z-index: 10;
+    }
+    .ctrl-group { display: flex; gap: 10px; align-items: center; pointer-events: auto; }
+    .touch-btn {
+      width: 68px; height: 68px; border-radius: 16px;
+      background: rgba(35,29,25,0.88); border: 1px solid var(--border);
+      color: var(--text); font-size: 20px; font-weight: 800;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .touch-btn.active { background: var(--accent); color: #161311; }
+    .pedal { width: 70px; height: 96px; border-radius: 16px; flex-direction: column; font-size: 12px; }
+    .pedal.gas.active { background: var(--ok); color: #121; }
+    .pedal.brk.active { background: var(--danger); color: #fff; }
+    .pedal.ebrake { width: 56px; height: 70px; background: rgba(224,159,90,0.22); border-color: var(--accent); font-size: 13px; }
+
+    .wheel-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .wheel-svg {
+      width: 128px; height: 128px; touch-action: none;
+      filter: drop-shadow(0 6px 14px rgba(0,0,0,0.45));
+      transition: transform 0.05s linear;
+    }
+    .tilt-box {
+      background: rgba(35,29,25,0.9); border: 1px solid var(--border);
+      border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px;
+      min-width: 165px;
+    }
+    .tilt-meter { height: 8px; background: #161311; border-radius: 999px; position: relative; overflow: hidden; }
+    .tilt-needle { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; left: 50%; background: var(--accent); border-radius: 999px; }
+
+    .toast {
+      position: fixed; top: 76px; left: 50%; transform: translateX(-50%);
+      background: rgba(22,19,17,0.95); border: 1px solid var(--accent);
+      color: var(--text); padding: 6px 14px; border-radius: 999px; font-size: 12px;
+      z-index: 40; display: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+  <div id="toast" class="toast"></div>
+
+  <div class="hud-top">
+    <div class="pill">
+      <div class="row">
+        <span class="cash" id="hudCash">$2500</span>
+        <span class="gold" id="hudGold">20 G</span>
+      </div>
+      <div class="tire-bar"><div class="tire-fill" id="tireFill" style="width:100%"></div></div>
+      <div class="score-sub" id="hudMeta">Шины: 100%</div>
+    </div>
+
+    <div class="pill score-box">
+      <div class="score-val" id="hudScore">0</div>
+      <div class="score-sub" id="hudBreakdown">Угол 0° · 0 км/ч</div>
+    </div>
+
+    <div class="pill row ctrl-switcher">
+      <button data-mode="tilt" onclick="setControlMode('tilt')">Наклон</button>
+      <button data-mode="arrows" onclick="setControlMode('arrows')">Стрелки</button>
+      <button data-mode="wheel" onclick="setControlMode('wheel')">Руль</button>
+      <button onclick="resetCar()">Рестарт</button>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="ctrl-group" id="steerArea"></div>
+    <div class="ctrl-group">
+      <div class="touch-btn pedal ebrake" data-ctrl="ebrake">HB</div>
+      <div class="touch-btn pedal brk" data-ctrl="brake">BRK<br><span style="font-size:10px">LFB</span></div>
+      <div class="touch-btn pedal gas" data-ctrl="gas">GAS</div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const KEY = 'fr_drift_controls_v1';
+
+  const save = Object.assign({
+    cash: 2500, gold: 20, control: 'arrows', tireLife: 100, tiltZero: 0
+  }, JSON.parse(localStorage.getItem(KEY) || '{}'));
+  const persist = () => localStorage.setItem(KEY, JSON.stringify(save));
+
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg; el.style.display = 'block';
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.style.display = 'none', 1600);
+  }
+
+  const track = {
+    waypoints: [
+      {x:0,y:-380},{x:520,y:-380},{x:780,y:-120},{x:780,y:280},
+      {x:420,y:480},{x:0,y:260},{x:-420,y:480},{x:-780,y:260},{x:-780,y:-180}
+    ],
+    width: 240
+  };
+
+  const car = { x:0, y:-380, vx:0, vy:0, angle:0, angVel:0, steer:0 };
+  const ai  = { x:90, y:-380, heading:0, slip:0, speed:230, angle:0, wp:1 };
+  const input = { left:false, right:false, gas:false, brake:false, ebrake:false, tilt:0, wheel:0, rawTilt:0 };
+  const particles = [];
+  let score = 0;
+
+  function wrapAngle(a) { while (a > Math.PI) a -= Math.PI*2; while (a < -Math.PI) a += Math.PI*2; return a; }
+  function lerpAngle(a, b, t) { return a + wrapAngle(b - a) * Math.min(1, t); }
+
+  window.resetCar = () => {
+    car.x = 0; car.y = -380; car.vx = 0; car.vy = 0; car.angle = 0; car.angVel = 0; car.steer = 0;
+    ai.x = 90; ai.y = -380; ai.heading = 0; ai.slip = 0; ai.angle = 0; ai.wp = 1;
+    score = 0;
+  };
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = innerWidth * dpr; canvas.height = innerHeight * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  addEventListener('resize', resize); resize();
+
+  // --- 3 Control Modes ---
+  let wheelAngle = 0;
+  let wheelPointerId = null;
+  let wheelCenter = { x: 0, y: 0 };
+
+  async function enableGyroIfNeeded() {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      try {
+        const res = await DeviceOrientationEvent.requestPermission();
+        if (res !== 'granted') {
+          toast('Доступ к гироскопу отклонён');
+          return false;
+        }
+      } catch {
+        toast('Нужен HTTPS для гироскопа');
+        return false;
+      }
+    }
+    return true;
+  }
+
+  window.setControlMode = async (mode) => {
+    if (mode === 'tilt') {
+      const ok = await enableGyroIfNeeded();
+      if (!ok) return;
+    }
+    save.control = mode;
+    input.left = input.right = false;
+    input.wheel = 0;
+    wheelAngle = 0;
+    persist();
+    syncSwitcherUI();
+    buildSteerUI();
+    toast({ tilt: 'Управление: поворот телефона', arrows: 'Управление: стрелки', wheel: 'Управление: руль' }[mode]);
+  };
+
+  function syncSwitcherUI() {
+    document.querySelectorAll('.ctrl-switcher button[data-mode]').forEach(b => {
+      b.classList.toggle('active', b.dataset.mode === save.control);
+    });
+  }
+
+  window.calibrateTilt = () => {
+    save.tiltZero = input.rawTilt;
+    persist();
+    toast('Центр наклона откалиброван');
+  };
+
+  function buildSteerUI() {
+    const area = document.getElementById('steerArea');
+    area.innerHTML = '';
+
+    if (save.control === 'arrows') {
+      area.innerHTML = `
+        <div class="touch-btn" data-ctrl="left">◀</div>
+        <div class="touch-btn" data-ctrl="right">▶</div>
+      `;
+    } else if (save.control === 'wheel') {
+      area.innerHTML = `
+        <div class="wheel-wrap">
+          <svg class="wheel-svg" id="wheelSvg" viewBox="0 0 120 120">
+            <circle cx="60" cy="60" r="50" fill="rgba(22,19,17,0.88)" stroke="#e09f5a" stroke-width="11"/>
+            <line x1="16" y1="64" x2="104" y2="64" stroke="#e09f5a" stroke-width="9"/>
+            <line x1="60" y1="64" x2="60" y2="108" stroke="#e09f5a" stroke-width="9"/>
+            <circle cx="60" cy="60" r="15" fill="#2c241f" stroke="#f3e9df" stroke-width="3"/>
+            <circle cx="60" cy="14" r="5" fill="#f3e9df"/>
+          </svg>
+        </div>
+      `;
+      const svg = document.getElementById('wheelSvg');
+      svg.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        wheelPointerId = e.pointerId;
+        svg.setPointerCapture(e.pointerId);
+        const r = svg.getBoundingClientRect();
+        wheelCenter = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      });
+      svg.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== wheelPointerId) return;
+        const angle = Math.atan2(e.clientY - wheelCenter.y, e.clientX - wheelCenter.x) * 180 / Math.PI + 90;
+        const wrapped = ((angle + 540) % 360) - 180;
+        wheelAngle = Math.max(-120, Math.min(120, wrapped));
+        input.wheel = wheelAngle / 120;
+        svg.style.transform = `rotate(${wheelAngle}deg)`;
+      });
+      const releaseWheel = (e) => {
+        if (e.pointerId !== wheelPointerId) return;
+        wheelPointerId = null;
+        wheelAngle = 0;
+        input.wheel = 0;
+        svg.style.transform = 'rotate(0deg)';
+      };
+      svg.addEventListener('pointerup', releaseWheel);
+      svg.addEventListener('pointercancel', releaseWheel);
+    } else {
+      area.innerHTML = `
+        <div class="tilt-box">
+          <div class="row" style="justify-content:space-between">
+            <span>Наклон телефона</span>
+            <button onclick="calibrateTilt()">Калибр</button>
+          </div>
+          <div class="tilt-meter"><div class="tilt-needle" id="tiltNeedle"></div></div>
+        </div>
+      `;
+    }
+    bindPedalsAndArrows();
+  }
+
+  function bindPedalsAndArrows() {
+    document.querySelectorAll('.touch-btn[data-ctrl]').forEach(btn => {
+      const k = btn.dataset.ctrl;
+      const down = (e) => { e.preventDefault(); btn.setPointerCapture?.(e.pointerId); input[k] = true; btn.classList.add('active'); };
+      const up   = (e) => { e.preventDefault(); input[k] = false; btn.classList.remove('active'); };
+      btn.addEventListener('pointerdown', down);
+      btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointercancel', up);
+    });
+  }
+
+  addEventListener('deviceorientation', (e) => {
+    const isLandscape = Math.abs(screen.orientation?.angle || window.orientation || 0) === 90;
+    const raw = isLandscape ? (e.beta || 0) : (e.gamma || 0);
+    input.rawTilt = raw;
+    if (save.control !== 'tilt') return;
+    const delta = raw - (save.tiltZero || 0);
+    input.tilt = Math.max(-1, Math.min(1, delta / 26));
+    const needle = document.getElementById('tiltNeedle');
+    if (needle) needle.style.left = `${50 + input.tilt * 44}%`;
+  });
+
+  // Keyboard support for desktop testing
+  addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a') input.left = true;
+    if (e.key === 'ArrowRight' || e.key === 'd') input.right = true;
+    if (e.key === 'ArrowUp' || e.key === 'w') input.gas = true;
+    if (e.key === 'ArrowDown' || e.key === 's') input.brake = true;
+    if (e.key === ' ') input.ebrake = true;
+  });
+  addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'a') input.left = false;
+    if (e.key === 'ArrowRight' || e.key === 'd') input.right = false;
+    if (e.key === 'ArrowUp' || e.key === 'w') input.gas = false;
+    if (e.key === 'ArrowDown' || e.key === 's') input.brake = false;
+    if (e.key === ' ') input.ebrake = false;
+  });
+
+  function step(dt) {
+    // Auto-return wheel gently when not held
+    if (save.control === 'wheel' && wheelPointerId === null) {
+      input.wheel *= Math.max(0, 1 - dt * 10);
+      wheelAngle *= Math.max(0, 1 - dt * 10);
+      const svg = document.getElementById('wheelSvg');
+      if (svg) svg.style.transform = `rotate(${wheelAngle}deg)`;
+    }
+
+    const steerTarget =
+      save.control === 'arrows' ? ((input.right ? 1 : 0) - (input.left ? 1 : 0)) :
+      save.control === 'wheel'  ? input.wheel : input.tilt;
+
+    car.steer += (steerTarget - car.steer) * Math.min(1, dt * 11);
+
+    const cos = Math.cos(car.angle), sin = Math.sin(car.angle);
+    let forward = car.vx * cos + car.vy * sin;
+    let lateral = -car.vx * sin + car.vy * cos;
+
+    if (input.gas) forward += 390 * dt;
+    if (input.brake) { forward -= 360 * dt; lateral *= (1 - 1.1 * dt); }
+    if (input.ebrake) { lateral *= (1 - 0.5 * dt); car.angVel += car.steer * 5 * dt; forward -= 130 * dt; }
+
+    lateral -= lateral * Math.min(1, (input.ebrake ? 1.8 : 4.2) * dt);
+    const speed = Math.hypot(car.vx, car.vy);
+    const slip = speed > 25 ? Math.atan2(lateral, Math.abs(forward) + 1) : 0;
+    const yawRate = car.steer * Math.min(1, speed / 90) * 3.1 * (input.ebrake ? 1.45 : 1);
+    car.angVel += (yawRate - car.angVel) * Math.min(1, dt * 8);
+    car.angle += car.angVel * dt;
+
+    const ncos = Math.cos(car.angle), nsin = Math.sin(car.angle);
+    car.vx = (forward * ncos - lateral * nsin) * (1 - 0.35 * dt);
+    car.vy = (forward * nsin + lateral * ncos) * (1 - 0.35 * dt);
+    car.x += car.vx * dt; car.y += car.vy * dt;
+
+    const slipDeg = Math.min(90, Math.round(Math.abs(slip) * 180 / Math.PI));
+    if (speed > 75 && slipDeg > 14 && slipDeg < 86) {
+      score += dt * slipDeg * (speed / 150) * 4.5;
+      save.tireLife = Math.max(0, save.tireLife - dt * 0.45);
+      if (Math.random() < 0.5) particles.push({ x: car.x - ncos*24, y: car.y - nsin*24, life: 0.6, size: 12 });
+    }
+
+    // Smooth AI leader
+    const wp = track.waypoints[ai.wp];
+    const nextWp = track.waypoints[(ai.wp + 1) % track.waypoints.length];
+    if (Math.hypot(wp.x - ai.x, wp.y - ai.y) < 165) ai.wp = (ai.wp + 1) % track.waypoints.length;
+    const targetH = Math.atan2(wp.y*0.65 + nextWp.y*0.35 - ai.y, wp.x*0.65 + nextWp.x*0.35 - ai.x);
+    const turnErr = wrapAngle(targetH - ai.heading);
+    ai.heading = lerpAngle(ai.heading, targetH, dt * 3.2);
+    ai.slip += (Math.max(-0.7, Math.min(0.7, turnErr * 1.15)) - ai.slip) * Math.min(1, dt * 4);
+    ai.angle = ai.heading + ai.slip;
+    ai.x += Math.cos(ai.heading) * 230 * dt;
+    ai.y += Math.sin(ai.heading) * 230 * dt;
+
+    for (let i = particles.length - 1; i >= 0; i--) { particles[i].life -= dt; if (particles[i].life <= 0) particles.splice(i, 1); }
+
+    document.getElementById('hudScore').textContent = Math.floor(score);
+    document.getElementById('hudBreakdown').textContent = `Угол ${slipDeg}° · ${Math.round(speed * 0.45)} км/ч`;
+    document.getElementById('tireFill').style.width = `${save.tireLife}%`;
+    document.getElementById('hudMeta').textContent = `Шины: ${Math.round(save.tireLife)}%`;
+  }
+
+  function drawCar(x, y, angle, color) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
+    ctx.fillStyle = '#111';
+    [[17,-15],[17,15],[-17,-15],[-17,15]].forEach(([wx,wy], i) => {
+      ctx.save(); ctx.translate(wx, wy); if (i < 2) ctx.rotate(car.steer * 0.45); ctx.fillRect(-7,-4,14,8); ctx.restore();
+    });
+    ctx.fillStyle = color; ctx.fillRect(-28,-14,56,28);
+    ctx.fillStyle = 'rgba(140,200,235,0.45)'; ctx.fillRect(-10,-11,22,22);
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.fillStyle = '#25221f'; ctx.fillRect(0, 0, innerWidth, innerHeight);
+    ctx.save(); ctx.translate(innerWidth/2, innerHeight/2); ctx.scale(0.9, 0.9); ctx.translate(-car.x, -car.y);
+    ctx.beginPath();
+    track.waypoints.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y));
+    ctx.closePath(); ctx.lineJoin = 'round';
+    ctx.lineWidth = track.width; ctx.strokeStyle = '#3c3733'; ctx.stroke();
+    ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(224,159,90,0.45)'; ctx.stroke();
+    particles.forEach(p => { ctx.fillStyle = `rgba(235,230,225,${p.life*0.5})`; ctx.beginPath(); ctx.arc(p.x,p.y,p.size,0,Math.PI*2); ctx.fill(); });
+    drawCar(ai.x, ai.y, ai.angle, '#9aa5b1');
+    drawCar(car.x, car.y, car.angle, '#e09f5a');
+    ctx.restore();
+  }
+
+  syncSwitcherUI();
+  buildSteerUI();
+  let last = performance.now();
+  function loop(now) {
+    step(Math.min(0.05, (now - last) / 1000));
+    last = now;
+    render();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
